@@ -1,0 +1,63 @@
+{
+ "map_church_07": {
+  "note": "thin strips under the ceiling on top of the two peaks (left of Crossroads)",
+  "size": [
+   1352,
+   204
+  ],
+  "rects": [
+   [
+    640,
+    0,
+    1000,
+    8
+   ],
+   [
+    640,
+    8,
+    765,
+    16
+   ],
+   [
+    820,
+    8,
+    1000,
+    16
+   ],
+   [
+    1180,
+    0,
+    1200,
+    8
+   ]
+  ]
+ },
+ "map_cave_01": {
+  "note": "loose upright bar under the room (Bottom of the Well)",
+  "size": [
+   886,
+   330
+  ],
+  "blobs": [
+   [
+    394,
+    280
+   ]
+  ]
+ },
+ "map_cave_22": {
+  "note": "thin strip under the ceiling sticking out left of the room (between Ossuary and Bastion Gates)",
+  "size": [
+   616,
+   222
+  ],
+  "rects": [
+   [
+    200,
+    0,
+    336,
+    8
+   ]
+  ]
+ }
+}

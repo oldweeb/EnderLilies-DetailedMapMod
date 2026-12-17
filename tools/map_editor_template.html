@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Ender Lilies — редактор карти</title>
+<style>
+  :root { --bg:#0d121b; --panel:#161e2b; --line:#2a3647; --text:#dfe7f3; --muted:#9fb3cc; --accent:#f2d48a; --sel:#3fd0ff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px "Segoe UI", Arial, sans-serif; overflow:hidden; }
+  #bar { position:fixed; left:0; right:0; top:0; display:flex; flex-wrap:wrap; gap:6px; align-items:center;
+         padding:8px 10px; background:var(--panel); border-bottom:1px solid var(--line); z-index:5; }
+  #bar button, #bar label.btn { background:#22304a; color:var(--text); border:1px solid #33445f; border-radius:6px;
+         padding:5px 10px; font:inherit; cursor:pointer; }
+  #bar button:hover, #bar label.btn:hover { background:#2c3d5c; }
+  #bar button.main { background:#3a5a2c; border-color:#4f7a3c; }
+  #bar .sep { width:1px; height:22px; background:var(--line); margin:0 4px; }
+  #bar .chk { color:var(--muted); display:flex; align-items:center; gap:4px; }
+  #info { margin-left:auto; color:var(--muted); }
+  #svg { position:fixed; left:0; right:0; top:46px; bottom:0; width:100%; height:calc(100% - 46px); cursor:grab; }
+  #svg.panning { cursor:grabbing; }
+  .room image { image-rendering: auto; }
+  .room .frame { fill:none; stroke:transparent; stroke-width:1.2; vector-effect:non-scaling-stroke; }
+  .room:hover .frame { stroke:#ffffff55; }
+  .room.sel .frame { stroke:var(--sel); stroke-width:2; }
+  .room { cursor:move; }
+  .lbl { fill:#fff; font-weight:600; paint-order:stroke; stroke:#0d121b; stroke-width:3px; pointer-events:none; }
+  .rid { fill:#9fb3cc; pointer-events:none; paint-order:stroke; stroke:#0d121b; stroke-width:3px; }
+  .area { fill:var(--accent); font-weight:700; paint-order:stroke; stroke:#0d121b; stroke-width:6px; pointer-events:none; opacity:.85; }
+  .link { stroke:#c9d1dc; fill:none; vector-effect:non-scaling-stroke; stroke-width:1.6; pointer-events:none; stroke-linejoin:round; }
+  .link.long { stroke:#ff9a3c; }
+  .link.hand { stroke:#9be27a; }
+  .linkhit { stroke:transparent; fill:none; vector-effect:non-scaling-stroke; stroke-width:9; pointer-events:stroke; cursor:copy; }
+  .bend { fill:#ffffff; stroke:#0d121b; stroke-width:1; vector-effect:non-scaling-stroke; pointer-events:all; cursor:move; }
+  .bend:hover { fill:#3fd0ff; }
+  .dot { fill:#c9d1dc; stroke:transparent; stroke-width:10; vector-effect:non-scaling-stroke; pointer-events:all; cursor:crosshair; }
+  .dot.long { fill:#ff9a3c; }
+  .dot.moved { fill:#3fd0ff; }
+  .dot:hover { fill:#ffffff; }
+  #band { fill:#3fd0ff22; stroke:#3fd0ff; stroke-width:1; vector-effect:non-scaling-stroke; pointer-events:none; }
+  #help { position:fixed; right:10px; bottom:10px; max-width:430px; background:#161e2bee; border:1px solid var(--line);
+          border-radius:8px; padding:10px 12px; color:var(--muted); font-size:13px; line-height:1.45; z-index:4; }
+  #help b { color:var(--text); }
+  #help.hidden { display:none; }
+  #toast { position:fixed; left:50%; top:60px; transform:translateX(-50%); background:#2c3d5c; color:#fff; padding:8px 14px;
+           border-radius:8px; opacity:0; transition:opacity .3s; z-index:9; pointer-events:none; }
+  #toast.on { opacity:1; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="bSave" class="main" title="Завантажити файл ender_lilies_layout.json">💾 Зберегти розкладку</button>
+  <label class="btn" title="Відкрити збережений раніше файл розкладки">📂 Відкрити<input id="fOpen" type="file" accept=".json" hidden></label>
+  <span class="sep"></span>
+  <button id="bUndo" title="Ctrl+Z">↶ Назад</button>
+  <button id="bRedo" title="Ctrl+Y">↷ Вперед</button>
+  <button id="bReset" title="Повернути всі кімнати й кінці переходів на початкові місця (автоматична розкладка)">⟲ Скинути все</button>
+  <span class="sep"></span>
+  <button id="bArea" title="A — виділити всю область вибраної кімнати">Виділити область</button>
+  <button id="bGroup" title="G — виділити кімнати, зістиковані з вибраною">Виділити зістиковані</button>
+  <button id="bFit" title="F — показати всю карту">Уся карта</button>
+  <span class="sep"></span>
+  <label class="chk"><input id="cNames" type="checkbox" checked> назви</label>
+  <label class="chk"><input id="cIds" type="checkbox"> номери кімнат</label>
+  <label class="chk"><input id="cAreas" type="checkbox" checked> області</label>
+  <label class="chk"><input id="cSnap" type="checkbox" checked> крок 5</label>
+  <button id="bHelp">?</button>
+  <span id="info"></span>
+</div>
+<svg id="svg" xmlns="http://www.w3.org/2000/svg">
+  <g id="gRooms"></g>
+  <g id="gLinks"></g>
+  <g id="gText"></g>
+  <rect id="band" width="0" height="0" visibility="hidden"></rect>
+</svg>
+<div id="help">
+  <b>Як користуватися</b><br>
+  • Тягніть кімнату мишкою. <b>Shift+клік</b> — додати/прибрати кімнату з виділення, тоді тягнуться всі виділені.<br>
+  • <b>Shift + тягнути по порожньому</b> — виділити рамкою. Просто тягнути по порожньому — рухати карту, <b>коліщатко</b> — масштаб.<br>
+  • <b>A</b> — уся область, <b>G</b> — зістиковані з вибраною кімнати, <b>Esc</b> — зняти виділення.<br>
+  • Кімнати з кількох окремих частин мають пунктирні рамки: <b>Alt + тягнути</b> частину — рухати лише її.<br>
+  • <b>Стрілки</b> — зсунути виділене на 5 (з Shift — на 25). <b>Ctrl+Z / Ctrl+Y</b> — назад / вперед.<br>
+  • <span style="color:#ff9a3c">Помаранчеві</span> лінії — довгі переходи, їх варто скоротити.<br>
+  • <b>Тягніть точку</b> на кінці переходу — пересунути цей кінець (він лишається прив'язаним до своєї кімнати). Пересунуті точки <span style="color:#3fd0ff">блакитні</span>, <b>подвійний клік</b> по точці повертає її на місце. <br>
+  • <b>Гнути лінію:</b> тягніть білу точку злому; <b>подвійний клік по лінії</b> — новий злам, <b>подвійний клік по злому</b> — прибрати його (без зламів лінія пряма). <b>Правий клік</b> по лінії — назад до автоматичного маршруту. Зігнуті вами лінії <span style="color:#9be27a">зелені</span>; у грі кути заокруглюються.<br>
+  • Робота зберігається в браузері сама. Коли готово — <b>💾 Зберегти розкладку</b> і надішліть мені файл (або скажіть, що він у Завантаженнях).
+</div>
+<div id="toast"></div>
+<script>
+const DATA = /*__DATA__*/null;
+const SVGNS = 'http://www.w3.org/2000/svg';
+const KEY = 'el-map-layout:' + DATA.version;
+const LONG = 150; // map units: links longer than this are highlighted
+const svg = document.getElementById('svg');
+const gRooms = document.getElementById('gRooms'), gLinks = document.getElementById('gLinks'), gText = document.getElementById('gText');
+const band = document.getElementById('band');
+const byId = {};
+DATA.rooms.forEach(r => byId[r.id] = r);
+let pos = {};                 // id -> [x, y]
+const orig = {};
+DATA.rooms.forEach(r => { orig[r.id] = [r.x, r.y]; pos[r.id] = [r.x, r.y]; });
+// rooms made of separate parts: each part has its own offset from the room's place
+const off = {};
+DATA.rooms.forEach(r => { if (r.pieces) off[r.id] = r.pieces.map(() => [0, 0]); });
+// link ends dragged by hand: link id -> { a: [x, y], b: [x, y] } (relative to the end's room, like ax / ay)
+let ends = {};
+const linkById = {};
+DATA.links.forEach(l => linkById[l.id] = l);
+// lines bent by hand: link id -> [[x, y], ...] bend points (map units); [] = straight; missing = automatic
+let routes = {};
+const autoBends = DATA.bends || {};
+function bendsOf(l) { return routes[l.id] || autoBends[l.id] || []; }
+function loadState(st) {
+  if (!st) return;
+  if (st.routes) for (const id in st.routes) if (linkById[id]) routes[id] = st.routes[id].map(p => p.slice());
+  if (st.rooms) for (const id in st.rooms) if (pos[id]) pos[id] = st.rooms[id].slice();
+  if (st.pieces) for (const id in st.pieces) if (off[id]) st.pieces[id].forEach((v, i) => { if (off[id][i]) off[id][i] = v.slice(); });
+  if (st.links) for (const id in st.links) if (linkById[id]) {
+    ends[id] = {};
+    for (const e of ['a', 'b']) if (st.links[id][e]) ends[id][e] = st.links[id][e].slice();
+  }
+}
+{
+  // the browser's saved work, else (first time, or no storage for this page) the layout it was made with
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+  loadState(saved || DATA.start);
+}
+function anc(l, e) { const m = ends[l.id] && ends[l.id][e]; return m ? m : (e === 'a' ? [l.ax, l.ay] : [l.bx, l.by]); }
+function endMoved(l, e) { return !!(ends[l.id] && ends[l.id][e]); }
+// undo keys: "room id" -> its place, "p:room id:i" -> offset of part i
+// undo keys: "room id", "p:room id:i" (part i), "e:link id:a|b" (a link end; null = back in place)
+function getS(k) {
+  if (k.startsWith('r:')) { const id = k.slice(2); return routes[id] ? routes[id].map(p => p.slice()) : null; }
+  if (k.startsWith('p:')) { const [, id, i] = k.split(':'); return off[id][+i].slice(); }
+  if (k.startsWith('e:')) { const [, id, e] = k.split(':'); const m = ends[id] && ends[id][e]; return m ? m.slice() : null; }
+  return pos[k].slice();
+}
+function setS(k, v) {
+  if (k.startsWith('r:')) { const id = k.slice(2); if (v) routes[id] = v.map(p => p.slice()); else delete routes[id]; }
+  else if (k.startsWith('p:')) { const [, id, i] = k.split(':'); off[id][+i] = v.slice(); }
+  else if (k.startsWith('e:')) {
+    const [, id, e] = k.split(':');
+    if (v) { ends[id] = ends[id] || {}; ends[id][e] = v.slice(); }
+    else if (ends[id]) { delete ends[id][e]; if (!ends[id].a && !ends[id].b) delete ends[id]; }
+  } else pos[k] = v.slice();
+}
+function roomOf(k) {
+  if (k.startsWith('r:')) return linkById[k.slice(2)].a;
+  if (k.startsWith('p:')) return k.split(':')[1];
+  if (k.startsWith('e:')) { const [, id, e] = k.split(':'); return linkById[id][e]; }
+  return k;
+}
+function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+let sel = new Set();
+let undo = [], redo = [];
+const linksOf = {};
+DATA.links.forEach(l => { (linksOf[l.a] = linksOf[l.a] || []).push(l); (linksOf[l.b] = linksOf[l.b] || []).push(l); });
+// rooms joined by a short link in the original layout = stitched together
+const stitched = {};
+DATA.links.forEach(l => {
+  const a = orig[l.a], b = orig[l.b];
+  const d = Math.hypot(b[0] + l.bx - a[0] - l.ax, b[1] + l.by - a[1] - l.ay);
+  if (d < 12) { (stitched[l.a] = stitched[l.a] || []).push(l.b); (stitched[l.b] = stitched[l.b] || []).push(l.a); }
+});
+
+// ---------- drawing
+const roomEl = {}, labelEl = {}, idEl = {}, linkEl = {}, pieceEl = {};
+function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+DATA.rooms.forEach(r => {
+  const g = el('g', { class: 'room', 'data-id': r.id }, gRooms);
+  if (r.pieces) {
+    pieceEl[r.id] = r.pieces.map((pc, i) => {
+      const pg = el('g', { class: 'piece', 'data-p': i }, g);
+      el('image', { href: pc.img, x: pc.x, y: pc.y, width: pc.w, height: pc.h, preserveAspectRatio: 'none' }, pg);
+      el('rect', { class: 'frame', x: pc.x, y: pc.y, width: pc.w, height: pc.h, 'stroke-dasharray': '4 3' }, pg);
+      return pg;
+    });
+  } else {
+    el('image', { href: r.img, width: r.w, height: r.h, preserveAspectRatio: 'none' }, g);
+    el('rect', { class: 'frame', width: r.w, height: r.h }, g);
+  }
+  roomEl[r.id] = g;
+  if (r.name) { labelEl[r.id] = el('text', { class: 'lbl', 'text-anchor': 'middle', 'font-size': 13 }, gText); labelEl[r.id].textContent = r.name; }
+  idEl[r.id] = el('text', { class: 'rid', 'font-size': 10 }, gText); idEl[r.id].textContent = r.id.replace('map_', '');
+});
+const nm = id => (byId[id] && byId[id].name) || id.replace('map_', '');
+DATA.links.forEach(l => {
+  const d1 = el('circle', { class: 'dot', r: 2.8, 'data-l': l.id, 'data-e': 'a' }, gLinks);
+  const d2 = el('circle', { class: 'dot', r: 2.8, 'data-l': l.id, 'data-e': 'b' }, gLinks);
+  el('title', {}, d1).textContent = `${nm(l.a)} → ${nm(l.b)} (кінець у ${nm(l.a)})`;
+  el('title', {}, d2).textContent = `${nm(l.b)} → ${nm(l.a)} (кінець у ${nm(l.b)})`;
+  const line = el('polyline', { class: 'link' }, gLinks);
+  const hit = el('polyline', { class: 'linkhit', 'data-l': l.id }, gLinks);
+  el('title', {}, hit).textContent = `${nm(l.a)} ↔ ${nm(l.b)}: подвійний клік — новий злам, правий клік — автоматичний маршрут`;
+  linkEl[l.id] = { line, hit, d1, d2, bends: el('g', {}, gLinks) };
+  gLinks.appendChild(d1); gLinks.appendChild(d2);      // dots above all lines
+});
+const areaEl = {};
+[...new Set(DATA.rooms.map(r => r.area))].forEach(a => { areaEl[a] = el('text', { class: 'area', 'text-anchor': 'middle', 'font-size': 34 }, gText); areaEl[a].textContent = a; });
+
+function placeRoom(id) {
+  const r = byId[id], p = pos[id];
+  roomEl[id].setAttribute('transform', `translate(${p[0]},${p[1]})`);
+  if (pieceEl[id]) pieceEl[id].forEach((pg, i) => pg.setAttribute('transform', `translate(${off[id][i][0]},${off[id][i][1]})`));
+  if (labelEl[id]) { labelEl[id].setAttribute('x', p[0] + r.w / 2); labelEl[id].setAttribute('y', p[1] - 4); }
+  idEl[id].setAttribute('x', p[0] + 2); idEl[id].setAttribute('y', p[1] + 11);
+}
+function endPos(id, p) { const q = pos[id]; if (p != null && off[id]) return [q[0] + off[id][p][0], q[1] + off[id][p][1]]; return q; }
+function placeLink(l) {
+  const a = endPos(l.a, l.ap), b = endPos(l.b, l.bp), e = linkEl[l.id];
+  const pa = anc(l, 'a'), pb = anc(l, 'b');
+  const x1 = a[0] + pa[0], y1 = a[1] + pa[1], x2 = b[0] + pb[0], y2 = b[1] + pb[1];
+  const long = Math.hypot(x2 - x1, y2 - y1) > LONG;
+  const bs = bendsOf(l);
+  const pts = [[x1, y1], ...bs, [x2, y2]].map(p => p[0] + ',' + p[1]).join(' ');
+  e.line.setAttribute('points', pts); e.hit.setAttribute('points', pts);
+  e.line.classList.toggle('hand', !!routes[l.id]);
+  // handles at the bends (rebuilt when their number changes)
+  if (e.bends.childNodes.length !== bs.length) {
+    while (e.bends.firstChild) e.bends.removeChild(e.bends.firstChild);
+    bs.forEach((_, i) => el('circle', { class: 'bend', r: 2.2, 'data-l': l.id, 'data-i': i }, e.bends));
+  }
+  bs.forEach((p, i) => { const c = e.bends.childNodes[i]; c.setAttribute('cx', p[0]); c.setAttribute('cy', p[1]); });
+  e.d1.setAttribute('cx', x1); e.d1.setAttribute('cy', y1); e.d2.setAttribute('cx', x2); e.d2.setAttribute('cy', y2);
+  e.line.classList.toggle('long', long); e.d1.classList.toggle('long', long); e.d2.classList.toggle('long', long);
+  e.d1.classList.toggle('moved', endMoved(l, 'a')); e.d2.classList.toggle('moved', endMoved(l, 'b'));
+}
+function placeAreas() {
+  const box = {};
+  DATA.rooms.forEach(r => {
+    const p = pos[r.id], b = box[r.area] = box[r.area] || [1e9, 1e9, -1e9];
+    b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0] + r.w);
+  });
+  for (const a in box) { areaEl[a].setAttribute('x', (box[a][0] + box[a][2]) / 2); areaEl[a].setAttribute('y', box[a][1] - 22); }
+}
+function redrawRooms(ids) {
+  const touched = new Set();
+  ids.forEach(id => { placeRoom(id); (linksOf[id] || []).forEach(l => touched.add(l)); });
+  touched.forEach(placeLink);
+  placeAreas();
+}
+function redrawAll() { redrawRooms(Object.keys(pos)); DATA.links.forEach(placeLink); updateInfo(); }
+
+// ---------- view (pan / zoom through the viewBox)
+let view = { x: 0, y: 0, w: 1000, h: 600 };
+function applyView() { svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`); }
+function fit() {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  DATA.rooms.forEach(r => { const p = pos[r.id]; x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0] + r.w); y1 = Math.max(y1, p[1] + r.h); });
+  const rect = svg.getBoundingClientRect(), m = 80;
+  const w = x1 - x0 + 2 * m, h = y1 - y0 + 2 * m, k = Math.max(w / rect.width, h / rect.height);
+  view = { w: rect.width * k, h: rect.height * k, x: x0 - m - (rect.width * k - w) / 2, y: y0 - m - (rect.height * k - h) / 2 };
+  applyView();
+}
+function toMap(evt) {
+  const rect = svg.getBoundingClientRect();
+  return [view.x + (evt.clientX - rect.left) / rect.width * view.w, view.y + (evt.clientY - rect.top) / rect.height * view.h];
+}
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const [mx, my] = toMap(e), k = Math.pow(1.0015, e.deltaY);
+  view.x = mx - (mx - view.x) * k; view.y = my - (my - view.y) * k; view.w *= k; view.h *= k;
+  applyView();
+}, { passive: false });
+
+// ---------- selection & dragging
+function setSel(ids) { sel.forEach(id => roomEl[id].classList.remove('sel')); sel = new Set(ids); sel.forEach(id => roomEl[id].classList.add('sel')); updateInfo(); }
+function updateInfo() {
+  let long = 0;
+  DATA.links.forEach(l => { const a = endPos(l.a, l.ap), b = endPos(l.b, l.bp), pa = anc(l, 'a'), pb = anc(l, 'b'); if (Math.hypot(b[0] + pb[0] - a[0] - pa[0], b[1] + pb[1] - a[1] - pa[1]) > LONG) long++; });
+  const moved = Object.keys(pos).filter(id => pos[id][0] !== orig[id][0] || pos[id][1] !== orig[id][1]
+    || (off[id] && off[id].some(v => v[0] || v[1]))).length;
+  const nEnds = Object.values(ends).reduce((n, v) => n + (v.a ? 1 : 0) + (v.b ? 1 : 0), 0);
+  let s = `база: ${DATA.version} · пересунуто кімнат: ${moved} · кінців переходів: ${nEnds} · зігнуто ліній: ${Object.keys(routes).length} · довгих переходів: ${long}`;
+  if (sel.size === 1) { const r = byId[[...sel][0]]; s = `${r.id.replace('map_', '')}${r.name ? ' «' + r.name + '»' : ''} (${r.area}) · ` + s; }
+  else if (sel.size > 1) s = `виділено: ${sel.size} · ` + s;
+  document.getElementById('info').textContent = s;
+}
+// the drag distance snaps to steps of 5, not each room: rooms moved together keep their exact seams
+function snap(v) { return document.getElementById('cSnap').checked ? Math.round(v / 5) * 5 : Math.round(v * 10) / 10; }
+function add(v, d) { return Math.round((v + d) * 100) / 100; }
+function persist() { try { localStorage.setItem(KEY, JSON.stringify({ rooms: pos, pieces: off, links: ends, routes })); } catch (e) {} }
+function commit(before) {
+  const changed = Object.keys(before).filter(k => !same(before[k], getS(k)));
+  if (!changed.length) return;
+  const entry = {}; changed.forEach(k => entry[k] = [before[k], getS(k)]);
+  undo.push(entry); redo = []; persist(); updateInfo();
+}
+function moveSel(dx, dy) {
+  const before = {}; sel.forEach(id => { before[id] = pos[id].slice(); pos[id] = [add(pos[id][0], dx), add(pos[id][1], dy)]; });
+  redrawRooms([...sel]); commit(before);
+}
+let drag = null;
+svg.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  const g = e.target.closest && e.target.closest('.room');
+  const m = toMap(e);
+  svg.setPointerCapture(e.pointerId);
+  const pg = e.target.closest && e.target.closest('.piece');
+  if (e.target.classList && e.target.classList.contains('bend')) {
+    const id = e.target.dataset.l, i = +e.target.dataset.i;
+    drag = { kind: 'bend', m, id, i, start: bendsOf(linkById[id]).map(p => p.slice()), was: getS('r:' + id) };
+  } else if (e.target.classList && e.target.classList.contains('dot')) {
+    const id = e.target.dataset.l, end = e.target.dataset.e, l = linkById[id];
+    drag = { kind: 'move', m, start: { ['e:' + id + ':' + end]: anc(l, end).slice() }, fine: true, was: getS('e:' + id + ':' + end) };
+  } else if (g && pg && e.altKey) {
+    const id = g.dataset.id, i = +pg.dataset.p;
+    setSel([id]);
+    drag = { kind: 'move', m, start: { ['p:' + id + ':' + i]: off[id][i].slice() } };
+  } else if (g) {
+    const id = g.dataset.id;
+    if (e.shiftKey) { const s = new Set(sel); s.has(id) ? s.delete(id) : s.add(id); setSel(s); if (!sel.has(id)) return; }
+    else if (!sel.has(id)) setSel([id]);
+    const start = {}; sel.forEach(i => start[i] = pos[i].slice());
+    drag = { kind: 'move', m, start };
+  } else if (e.shiftKey) {
+    drag = { kind: 'band', m };
+    band.setAttribute('visibility', 'visible');
+  } else {
+    drag = { kind: 'pan', cx: e.clientX, cy: e.clientY, vx: view.x, vy: view.y, moved: false };
+    svg.classList.add('panning');
+  }
+});
+svg.addEventListener('pointermove', e => {
+  if (!drag) return;
+  if (drag.kind === 'move') {
+    const m = toMap(e);
+    // a link end moves freely (rounded to 0.5), rooms and parts in steps of 5
+    const fine = v => Math.round(v * 2) / 2;
+    const dx = drag.fine ? fine(m[0] - drag.m[0]) : snap(m[0] - drag.m[0]);
+    const dy = drag.fine ? fine(m[1] - drag.m[1]) : snap(m[1] - drag.m[1]);
+    for (const k in drag.start) setS(k, [add(drag.start[k][0], dx), add(drag.start[k][1], dy)]);
+    redrawRooms([...new Set(Object.keys(drag.start).map(roomOf))]);
+  } else if (drag.kind === 'bend') {
+    const m = toMap(e), fine = v => Math.round(v * 2) / 2;
+    const b = drag.start.map(p => p.slice());
+    b[drag.i] = [fine(b[drag.i][0] + m[0] - drag.m[0]), fine(b[drag.i][1] + m[1] - drag.m[1])];
+    routes[drag.id] = b;
+    placeLink(linkById[drag.id]);
+  } else if (drag.kind === 'pan') {
+    const rect = svg.getBoundingClientRect();
+    view.x = drag.vx - (e.clientX - drag.cx) / rect.width * view.w;
+    view.y = drag.vy - (e.clientY - drag.cy) / rect.height * view.h;
+    if (Math.abs(e.clientX - drag.cx) + Math.abs(e.clientY - drag.cy) > 3) drag.moved = true;
+    applyView();
+  } else if (drag.kind === 'band') {
+    const m = toMap(e);
+    band.setAttribute('x', Math.min(m[0], drag.m[0])); band.setAttribute('y', Math.min(m[1], drag.m[1]));
+    band.setAttribute('width', Math.abs(m[0] - drag.m[0])); band.setAttribute('height', Math.abs(m[1] - drag.m[1]));
+    drag.end = m;
+  }
+});
+svg.addEventListener('pointerup', e => {
+  if (!drag) return;
+  if (drag.kind === 'bend') commit({ ['r:' + drag.id]: drag.was });
+  else if (drag.kind === 'move') {
+    // undo of a dragged end goes back to how it was before (moved or not)
+    if (drag.fine) { const k = Object.keys(drag.start)[0]; commit({ [k]: drag.was }); }
+    else commit(drag.start);
+  }
+  else if (drag.kind === 'pan' && !drag.moved) setSel([]);
+  else if (drag.kind === 'band' && drag.end) {
+    const x0 = Math.min(drag.m[0], drag.end[0]), x1 = Math.max(drag.m[0], drag.end[0]);
+    const y0 = Math.min(drag.m[1], drag.end[1]), y1 = Math.max(drag.m[1], drag.end[1]);
+    const s = new Set(sel);
+    DATA.rooms.forEach(r => { const p = pos[r.id]; if (p[0] >= x0 && p[1] >= y0 && p[0] + r.w <= x1 && p[1] + r.h <= y1) s.add(r.id); });
+    setSel(s);
+  }
+  band.setAttribute('visibility', 'hidden');
+  svg.classList.remove('panning');
+  drag = null;
+});
+
+function setRoute(id, bends) {
+  const k = 'r:' + id, before = { [k]: getS(k) };
+  setS(k, bends); placeLink(linkById[id]); commit(before);
+}
+// What is under the pointer. Not e.target: pointerdown captures the pointer for dragging, and then the
+// browser sends the click and double click to the map itself, not to the line or point under it.
+function under(e) {
+  const t = document.elementFromPoint(e.clientX, e.clientY);
+  return t && svg.contains(t) ? t : e.target;
+}
+svg.addEventListener('dblclick', e => {
+  const t = under(e), cl = t.classList;
+  if (cl && cl.contains('bend')) {                     // remove this bend
+    const id = t.dataset.l, b = bendsOf(linkById[id]).map(p => p.slice());
+    b.splice(+t.dataset.i, 1);
+    return setRoute(id, b);
+  }
+  if (cl && cl.contains('linkhit')) {                  // new bend where the line was clicked
+    const id = t.dataset.l, l = linkById[id], m = toMap(e);
+    const a = endPos(l.a, l.ap), bb = endPos(l.b, l.bp), pa = anc(l, 'a'), pb = anc(l, 'b');
+    const pts = [[a[0] + pa[0], a[1] + pa[1]], ...bendsOf(l), [bb[0] + pb[0], bb[1] + pb[1]]];
+    let best = 0, bd = 1e18;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [x1, y1] = pts[k], [x2, y2] = pts[k + 1], dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((m[0] - x1) * dx + (m[1] - y1) * dy) / l2)) : 0;
+      const d = Math.hypot(x1 + t * dx - m[0], y1 + t * dy - m[1]);
+      if (d < bd) { bd = d; best = k; }
+    }
+    const b = bendsOf(l).map(p => p.slice());
+    b.splice(best, 0, [Math.round(m[0] * 2) / 2, Math.round(m[1] * 2) / 2]);
+    return setRoute(id, b);
+  }
+  if (!(cl && cl.contains('dot'))) return;
+  const k = 'e:' + t.dataset.l + ':' + t.dataset.e;
+  const before = { [k]: getS(k) };
+  setS(k, null); placeLink(linkById[t.dataset.l]); commit(before);
+});
+
+svg.addEventListener('contextmenu', e => {
+  const t = under(e), cl = t.classList;
+  if (!(cl && (cl.contains('linkhit') || cl.contains('bend')))) return;
+  e.preventDefault();
+  const id = t.dataset.l;
+  if (routes[id]) { setRoute(id, null); toast('Лінія знову йде автоматичним маршрутом'); }
+});
+
+// ---------- commands
+function doUndo() { const e = undo.pop(); if (!e) return; for (const k in e) setS(k, e[k][0]); redo.push(e); redrawRooms([...new Set(Object.keys(e).map(roomOf))]); persist(); updateInfo(); }
+function doRedo() { const e = redo.pop(); if (!e) return; for (const k in e) setS(k, e[k][1]); undo.push(e); redrawRooms([...new Set(Object.keys(e).map(roomOf))]); persist(); updateInfo(); }
+function selArea() { if (!sel.size) return toast('Спершу виберіть кімнату'); const areas = new Set([...sel].map(id => byId[id].area)); setSel(DATA.rooms.filter(r => areas.has(r.area)).map(r => r.id)); }
+function selGroup() {
+  if (!sel.size) return toast('Спершу виберіть кімнату');
+  const s = new Set(sel), q = [...sel];
+  while (q.length) { const id = q.pop(); (stitched[id] || []).forEach(n => { if (!s.has(n)) { s.add(n); q.push(n); } }); }
+  setSel(s);
+}
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2200); }
+function save() {
+  const out = { format: 'ender-lilies-map-layout', base: DATA.version, units: 'map', saved: new Date().toISOString(), rooms: {}, pieces: {} };
+  for (const id in pos) out.rooms[id] = pos[id];
+  for (const id in off) if (off[id].some(v => v[0] || v[1])) out.pieces[id] = off[id];
+  out.links = ends;
+  out.routes = routes;
+  const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'ender_lilies_layout.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Файл ender_lilies_layout.json збережено (папка Завантаження)');
+}
+document.getElementById('bSave').onclick = save;
+document.getElementById('fOpen').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(t => {
+    const d = JSON.parse(t); if (!d.rooms) return toast('Це не файл розкладки');
+    const before = {}; for (const id in d.rooms) if (pos[id]) { before[id] = pos[id].slice(); pos[id] = d.rooms[id].slice(); }
+    if (d.pieces) for (const id in d.pieces) if (off[id]) d.pieces[id].forEach((v, i) => { if (off[id][i]) { before['p:' + id + ':' + i] = off[id][i].slice(); off[id][i] = v.slice(); } });
+    for (const id in ends) for (const en in ends[id]) before['e:' + id + ':' + en] = ends[id][en].slice();
+    for (const k in before) if (k.startsWith('e:')) setS(k, null);
+    if (d.links) for (const id in d.links) if (linkById[id]) for (const en of ['a', 'b']) if (d.links[id][en]) {
+      const k = 'e:' + id + ':' + en; if (!(k in before)) before[k] = null; setS(k, d.links[id][en]);
+    }
+    for (const id in routes) before['r:' + id] = getS('r:' + id);
+    for (const id in before) if (id.startsWith('r:')) setS(id, null);
+    if (d.routes) for (const id in d.routes) if (linkById[id]) {
+      const k = 'r:' + id; if (!(k in before)) before[k] = null; setS(k, d.routes[id]);
+    }
+    commit(before); redrawAll(); toast('Розкладку відкрито');
+  });
+  e.target.value = '';
+};
+document.getElementById('bUndo').onclick = doUndo;
+document.getElementById('bRedo').onclick = doRedo;
+document.getElementById('bReset').onclick = () => {
+  if (!confirm('Повернути всі кімнати й кінці переходів на місця автоматичної розкладки?')) return;
+  const before = {}; for (const id in pos) { before[id] = pos[id].slice(); pos[id] = orig[id].slice(); }
+  for (const id in off) off[id].forEach((v, i) => { before['p:' + id + ':' + i] = v.slice(); off[id][i] = [0, 0]; });
+  for (const id in ends) for (const en in ends[id]) before['e:' + id + ':' + en] = ends[id][en].slice();
+  ends = {};
+  for (const id in routes) before['r:' + id] = getS('r:' + id);
+  routes = {};
+  commit(before); redrawAll();
+};
+document.getElementById('bArea').onclick = selArea;
+document.getElementById('bGroup').onclick = selGroup;
+document.getElementById('bFit').onclick = fit;
+document.getElementById('bHelp').onclick = () => document.getElementById('help').classList.toggle('hidden');
+const vis = (cls, on) => document.querySelectorAll(cls).forEach(e => e.style.display = on ? '' : 'none');
+document.getElementById('cNames').onchange = e => vis('.lbl', e.target.checked);
+document.getElementById('cIds').onchange = e => vis('.rid', e.target.checked);
+document.getElementById('cAreas').onchange = e => vis('.area', e.target.checked);
+vis('.rid', false);
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
+  else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); doRedo(); }
+  else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); save(); }
+  else if (k === 'a' && !e.ctrlKey) selArea();
+  else if (k === 'g') selGroup();
+  else if (k === 'f') fit();
+  else if (k === 'escape') setSel([]);
+  else if (sel.size && e.key.startsWith('Arrow')) {
+    e.preventDefault(); const s = e.shiftKey ? 25 : 5;
+    moveSel(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? -s : e.key === 'ArrowDown' ? s : 0);
+  }
+});
+window.addEventListener('resize', () => { const r = svg.getBoundingClientRect(); view.h = view.w * r.height / r.width; applyView(); });
+redrawAll();
+fit();
+</script>
+</body>
+</html>

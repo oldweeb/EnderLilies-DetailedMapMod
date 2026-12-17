@@ -1,0 +1,9 @@
+# files the mod writes while playing (personal: markers, found hidden areas)
+DetailedMap/markers.txt
+DetailedMap/revealed.txt
+
+# release packages (uploaded to GitHub Releases, not committed)
+dist/
+
+__pycache__/
+*.pyc

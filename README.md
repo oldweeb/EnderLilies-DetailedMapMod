@@ -1,0 +1,121 @@
+# Detailed Map for ENDER LILIES
+
+An unofficial [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) Lua mod for **ENDER LILIES: Quietus of the Knights** (Steam, Windows). It replaces the plain rectangles of the in-game map with detailed room shapes: the corridors, shafts, branches and platforms of every room, made from the game's own level geometry.
+
+![The mod in the game: the map, the minimap while playing, custom markers](docs/demo.gif)
+
+*The mod in the game: the map, the minimap while playing, and the map up close with custom markers (sped up).*
+
+![The whole map in the mod's layout (no hidden areas shown)](docs/full_map.png)
+
+> The picture above shows **every room of the game** (a spoiler if you have not finished it). In the game you only see the rooms you have visited, as usual.
+>
+> The same map with every hidden area (behind fake walls) marked in violet: [docs/full_map_with_hidden.png](docs/full_map_with_hidden.png). **Big spoiler**: it shows where all the secrets are.
+
+## What the mod does
+
+- **Detailed rooms.** Each room on the map is drawn with its real shape instead of a rectangle, in the game's colours (teal while incomplete, orange once complete). This works on the pause menu map, the minimap and the fast travel map.
+- **A readable layout.** The rooms were rearranged so that rooms joined by a door sit next to each other. Lines between rooms go around other rooms instead of crossing them, with rounded corners. A few lines were bent by hand.
+
+  The layout is not perfect. Some lines still cross each other, a few rooms touch or slightly overlap, and some rooms are not placed ideally. I arranged them as well as I could, but the rooms differ a lot in size and shape, so they cannot all fit together without any crossings.
+- **Exact position.** The "you are here" icon shows where in the room you are, not just which room. The minimap is a little bigger and keeps you in its centre.
+- **Hidden areas stay hidden.** Parts of a room behind breakable fake walls are not drawn until you find them, so the map does not spoil secrets. On a playthrough started before the mod was installed, you may have to visit hidden areas again (see [Notes](#notes-and-known-limits)).
+- **Your own markers.** On the map, a semi-transparent pin in the middle of the view shows where a marker would go:
+  - **R2** (PlayStation) / **RT** (Xbox) or **M** (keyboard): place a marker, or remove the one under the pin;
+  - **L2** / **LT** or **N**: change the colour (red, yellow, green, violet).
+  Markers appear on the big map and the minimap, the button hints are shown in the map's footer, and the legend gets a "Custom Markers" row.
+- **Respite names.** Hover the pin over a respite room to see the respite's name, in the game's font and language.
+
+## What the mod does not change
+
+The mod only changes **how the map looks**. Everything the map shows is still decided by the game:
+
+- **Which rooms you see** is the game's: unvisited rooms stay hidden.
+- **Room completion** is the game's: the game still decides when a room is fully explored (all items collected) and turns it orange. The mod only reads that state and uses the same colour on its picture.
+- **Doors and routes** are the game's: locked doors, unexplored routes (red dots) and opened routes look and behave as before.
+- **Your save files are not touched.** The mod keeps its own small files in its folder (see below).
+- **No game files are modified.** Nothing in the game's `.pak` files changes. Remove the mod and the map is exactly the original one again.
+- **Gameplay, fast travel, items and progress** are not affected.
+
+## Requirements
+
+- ENDER LILIES on **Steam, Windows**. Tested with Steam build 8834157 (Unreal Engine 4.26).
+- **UE4SS v4.0.0**: the file `UE4SS_v4.0.0.zip` from the [UE4SS v4.0.0 release page](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0).
+
+## Installation
+
+1. **Find the game folder.** In Steam, right-click ENDER LILIES → *Manage* → *Browse local files*. Open `EnderLilies\Binaries\Win64` (the folder with `EnderLiliesSteam-Win64-Shipping.exe`).
+2. **Install UE4SS.** Extract `UE4SS_v4.0.0.zip` into that `Win64` folder. You should now have `dwmapi.dll` and a `ue4ss` folder next to the game's `.exe`. The default UE4SS settings work, nothing to change.
+3. **Install the mod.** Download `DetailedMap-<version>.zip` from this repository's *Releases* (or take the `DetailedMap` folder from this repository) and put the `DetailedMap` folder into `Win64\ue4ss\Mods`.
+4. **Start the game** and open the map.
+
+Afterwards the folders should look like this:
+
+```
+EnderLilies\Binaries\Win64\
+├── EnderLiliesSteam-Win64-Shipping.exe
+├── dwmapi.dll                      (UE4SS)
+└── ue4ss\
+    ├── UE4SS.dll
+    ├── UE4SS-settings.ini
+    └── Mods\
+        ├── mods.txt
+        └── DetailedMap\
+            ├── enabled.txt         (this file switches the mod on)
+            ├── Scripts\main.lua
+            ├── rooms\              (room pictures and the layout)
+            └── ui\
+```
+
+To check that it works, open `Win64\ue4ss\UE4SS.log` after starting the game. It should contain the line `[DetailedMap] v34 loaded, rooms with pictures: 168`.
+
+### Optional
+
+- **UE4SS console window.** If a console window opens with the game, set `ConsoleEnabled = 0` and `GuiConsoleEnabled = 0` in `ue4ss\UE4SS-settings.ini`.
+- **Other UE4SS mods.** UE4SS comes with a few mods of its own (console and cheat helpers, listed in `ue4ss\Mods\mods.txt`). Detailed Map does not need them: set them to `0` there if you don't want them.
+
+## Files the mod writes
+
+The mod keeps two small text files in its own folder:
+
+| File | What is in it |
+|---|---|
+| `markers.txt` | your markers and their colours |
+| `revealed.txt` | the hidden areas you have found |
+
+Both are shared by all save slots. If you start a new game and want the hidden areas hidden again, delete `revealed.txt` while the game is closed. Keep both files when you update the mod to keep your markers and found areas.
+
+## Updating and uninstalling
+
+- **Update.** Replace `Scripts`, `rooms` and `ui` in `ue4ss\Mods\DetailedMap` with the new ones. Keep `markers.txt` and `revealed.txt`.
+- **Switch the mod off.** Delete (or rename) `ue4ss\Mods\DetailedMap\enabled.txt`.
+- **Remove it.** Delete the `ue4ss\Mods\DetailedMap` folder.
+- **Remove UE4SS too.** Delete `dwmapi.dll` and the `ue4ss` folder from `Win64`. The game is then exactly as installed by Steam.
+
+Your saves are not affected by any of these.
+
+## Notes and known limits
+
+- **Installing on an existing playthrough.** Hidden areas you found before installing the mod may not appear on the map: you may have to visit them again. The mod has no way to know which hidden areas you have already visited, because the game does not keep that information. Sometimes entering the room is enough: when the game removes a fake wall you broke earlier, the mod notices it and draws the area.
+- **Pictures load gradually.** Right after the game loads, the room pictures are read in gradually over a few seconds (the closest rooms first) so that the game does not stutter. Until then a room may briefly show its original rectangle.
+- **Names follow the game's language.** Respite names come from the game itself and follow its language; if that fails, English names are used.
+- **Only the Steam version was tested.** Other versions (other stores, other game builds) were not tested.
+- **Linux / Steam Deck (not tested).** UE4SS under Proton usually needs the launch option `WINEDLLOVERRIDES="dwmapi=n,b" %command%`.
+- **Conflicts.** Other mods that change the map screen may conflict with this one.
+- **Diagnostics.** `F6` while the map is open writes diagnostics (room and view positions) to `UE4SS.log`. It is only useful for bug reports.
+
+## Troubleshooting
+
+- **The map looks like the original one.** Open `ue4ss\UE4SS.log` and search for `DetailedMap`.
+  - `Mod 'DetailedMap' has enabled.txt, starting mod.` followed by `v34 loaded` means the mod is running.
+  - An `Error loading script` line names the problem.
+  - No `DetailedMap` lines at all means UE4SS did not find the mod folder (check the folder tree above), or UE4SS itself is not running (no `UE4SS.log` at all: check that `dwmapi.dll` is next to the game's `.exe`).
+- **The game crashes at start after installing UE4SS.** Make sure you used UE4SS **v4.0.0** and extracted it into `Binaries\Win64`, not into the game's root folder.
+
+## How the map was made
+
+The room pictures, the layout and the routing of the lines were generated from the game's level data by the Python scripts in [`tools/`](tools/README.md). They are not needed to play with the mod.
+
+## License
+
+The mod's code and the tools are released under the MIT License (see [LICENSE](LICENSE)). This does not cover the game's own content.
