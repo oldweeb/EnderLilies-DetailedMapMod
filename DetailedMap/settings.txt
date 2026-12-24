@@ -1,0 +1,19 @@
+# Detailed Map settings. Restart the game after a change.
+#
+# New game: leave this file as it is.
+# Existing playthrough: to have the rooms you already found drawn again as you
+# go, set old_rooms = fog below. To keep them on the map, leave it as it is.
+
+# How the parts of a room you have not explored yet look on the map:
+#   hide - not drawn until you get there
+#   dim  - faint: the room's shape shows, its details come as you explore
+#   off  - the whole room is drawn as soon as you enter it (as in version 1.0)
+fog = hide
+
+# Only for fog = dim: how faint, from 0 (not drawn) to 1 (as bright as explored parts)
+dim = 0.3
+
+# Rooms you had found before the mod started keeping track of what you explore:
+#   full - drawn whole
+#   fog  - explored again, like new rooms
+old_rooms = full

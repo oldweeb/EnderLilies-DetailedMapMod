@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+The map now draws itself as you explore (mod script v35, map data v38).
+
+- Only the parts of a room that have been on your screen are drawn; the rest is added as you go, on the big map and the minimap.
+- Connection lines appear once you have seen the doors at both ends; respite icons and names once you have seen the respite.
+- New `settings.txt`: `fog = hide`, `dim` or `off`, and `old_rooms` for rooms found before this version. The README has recommended settings for a new game and for an existing playthrough.
+- What you have explored is kept in `explored.txt`. When you update from 1.0, rooms you have already found stay drawn whole.
+- The layout and the room pictures are the same as in 1.0.0.
+
 ## 1.0.0
 
 First public release (mod script v34, map data v37).

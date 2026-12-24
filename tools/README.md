@@ -23,11 +23,12 @@ They are the author's working tools, not a polished program:
    - `link_zones.py` finds the line ends that sit inside hidden zones;
    - `route_links.py` routes the lines around rooms;
    - `rest_shapes.py` records the respite room shapes;
-   - `shift_layout.py` moves the whole map away from negative coordinates.
+   - `shift_layout.py` moves the whole map away from negative coordinates;
+   - `fog_data.py` writes the pixels of every room picture as `.pix` files, from which the mod draws partly explored rooms.
 4. **Install.** `versions.py install NAME` copies the version into the game's mod folder (the game must be closed).
 
 Other helpers:
 
 - `export_overview.py` draws a picture of the whole map. `--secrets` marks the hidden zones, `--hide-secrets` leaves them out, and `--no-text` leaves out the names.
-- `lua_check.py` checks `main.lua` for Lua syntax errors and for Lua's limit of 200 local variables, without needing Lua.
+- `lua_check.py` checks a script (`main.lua`, `fog.lua`) for Lua syntax errors and for Lua's limit of 200 local variables, without needing Lua.
 - `check_overlaps.py` reports rooms that overlap.

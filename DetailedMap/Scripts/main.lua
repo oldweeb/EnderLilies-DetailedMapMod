@@ -28,6 +28,24 @@ if not okLinks or type(LINKS) ~= "table" then
     LINKS = {}
 end
 
+-- explored parts of the rooms (Scripts/fog.lua, settings.txt): what has not been on screen yet is
+-- faint or not drawn. Nothing breaks without it: FOG.on stays false.
+local FOG
+do
+    local ok, mod = pcall(dofile, MOD_DIR .. "\\Scripts\\fog.lua")
+    if ok and type(mod) == "table" then
+        FOG = mod
+        local okInit, err = pcall(FOG.init, { modDir = MOD_DIR, roomDir = ROOM_DIR, rooms = ROOMS, log = log })
+        if not okInit then
+            log("fog: start failed: " .. tostring(err))
+            FOG.on = false
+        end
+    else
+        log("cannot read fog.lua: " .. tostring(mod))
+        FOG = { on = false }
+    end
+end
+
 local lastMiniKey = nil         -- minimap redraw key (declared early: afterRelocate resets it)
 -- ---- timers: everything runs on the game thread. (v12 and earlier ran timers on UE4SS's async
 -- thread via LoopAsync while the game thread ran our hooks at the same time; Lua isn't made for
@@ -282,6 +300,21 @@ local function discover()
     end
     local ac = liveOf("WBP_Map_Autocentered_C")[1]
     paths.mini = ac and pathOf(ac) or nil
+    -- the game's own minimap button (right stick click) cycles its sizes, one of them off: say so in the log
+    if ac then
+        local shown, w = true, ac
+        for _ = 1, 12 do
+            local okV, vis = pcall(function() return w:IsVisible() end)
+            if okV and vis == false then shown = false break end
+            local okP, parent = pcall(function() return w:GetParent() end)
+            if not okP or not valid(parent) then break end
+            w = parent
+        end
+        if shown ~= V.miniShown then
+            log(shown and "minimap: shown" or "minimap: hidden by the game (its minimap button, right stick click, shows it again)")
+            V.miniShown = shown
+        end
+    end
     paths.legends = {}
     for _, lg in ipairs(liveOf("WBP_Map_Legend_C")) do
         local p = pathOf(lg)
@@ -365,9 +398,9 @@ local function saveRevealed(row, k)
 end
 
 
--- which picture a room shows: the full one if it has no hidden zones or all are revealed,
--- otherwise rooms/<row>__m<mask>.png (bit k-1 set = zone k revealed)
-local function pictureOf(row)
+-- the picture a room has without fog: the full one if it has no hidden zones or all are revealed,
+-- otherwise rooms/<row>__m<mask>.png (bit k-1 set = zone k revealed). Returns its name and a cache key.
+function V.basePicture(row)
     local info = ROOMS[row]
     if not info or not info.zones then return row, row end
     local mask, full = 0, 0
@@ -377,6 +410,33 @@ local function pictureOf(row)
     end
     if mask == full then return row, row end
     return row .. "__m" .. mask, row .. "#" .. mask
+end
+function V.baseName(row) return (V.basePicture(row)) end
+
+-- which picture a room shows: file path, texture cache key and the opacity to show it with. A room
+-- explored only in part shows its fog picture (fog.lua); one not explored at all its picture, faint.
+local function pictureOf(row)
+    local file, key = V.basePicture(row)
+    if FOG.on then
+        local ok, fp, fk, alpha = pcall(FOG.picture, row, file)
+        if not ok then
+            log("fog: " .. tostring(fp) .. " (fog off)")
+            FOG.on = false
+        elseif fp then
+            return fp, fk, alpha or 1
+        else
+            return ROOM_DIR .. file .. ".png", key, alpha or 1
+        end
+    end
+    return ROOM_DIR .. file .. ".png", key, 1
+end
+
+-- the colour a room's picture is multiplied with: the game's (complete or not), faint where fog says so
+function V.tintOf(row)
+    local t = complete[row] and TINT_COMPLETE or TINT_NORMAL
+    local _, _, alpha = pictureOf(row)
+    if alpha == nil or alpha >= 1 then return t end
+    return { R = t.R, G = t.G, B = t.B, A = (t.A or 1) * alpha }
 end
 
 -- The part of a split room at point (ox, oy) of its unsplit picture, read from the picture itself
@@ -438,6 +498,21 @@ local function roomPoint(info, wy, wz)
         if best then return ox + best.sx, oy + best.sy end
     end
     return ox, oy
+end
+
+-- fog (fog.lua): has the place of this room's respite been on screen? (its icon and name wait till then)
+V.restPx = {}                 -- row -> { px, py }: the respite in the room's picture, pixels
+function V.fogRestSeen(row)
+    local info = ROOMS[row]
+    if not FOG.on or not info or not info.rest then return true end
+    local p = V.restPx[row]
+    if not p then
+        local nx, ny = roomPoint(info, info.rest.y, info.rest.z)
+        p = { nx * info.w / info.mw, ny * info.h / info.mh }
+        V.restPx[row] = p
+    end
+    local ok, seen = pcall(FOG.seenAt, row, p[1], p[2])
+    return not ok or seen
 end
 
 local function playerLocation()
@@ -684,6 +759,43 @@ local function zoneHidden(row, k)
     return k ~= nil and not (revealed[row] and revealed[row][k])
 end
 
+-- Fog (fog.lua): a line shows once both its door ends have been on screen, the mark at a door (BaseA /
+-- BaseB) once that door has. An end belongs to the room (ra / rb) whose box it is nearer to; its place
+-- in that room's picture is worked out once.
+V.linkEnds = {}               -- link name -> { a = { row, px, py }, b = { row, px, py } }
+function V.fogHidesEnd(name, e)
+    if not FOG.on then return false end
+    local ends = V.linkEnds[name]
+    if ends == nil then
+        ends = {}
+        local info, p = LINKS[name], GEO[name]
+        local function boxDist(r, x, y)
+            local dx = math.max(r.x - x, 0, x - (r.x + r.mw))
+            local dy = math.max(r.y - y, 0, y - (r.y + r.mh))
+            return dx * dx + dy * dy
+        end
+        local ra, rb = info and ROOMS[info.ra], info and ROOMS[info.rb]
+        if p and ra and rb and ra.x and rb.x then
+            local x1, y1, x2, y2 = p[1], p[2], p[#p - 1], p[#p]
+            if boxDist(ra, x2, y2) + boxDist(rb, x1, y1) < boxDist(ra, x1, y1) + boxDist(rb, x2, y2) then
+                x1, y1, x2, y2 = x2, y2, x1, y1
+            end
+            ends.a = { info.ra, (x1 - ra.x) * ra.w / ra.mw, (y1 - ra.y) * ra.h / ra.mh }
+            ends.b = { info.rb, (x2 - rb.x) * rb.w / rb.mw, (y2 - rb.y) * rb.h / rb.mh }
+        end
+        V.linkEnds[name] = ends
+    end
+    local c = ends[e]
+    if not c then return false end
+    local ok, seen = pcall(FOG.seenAt, c[1], c[2], c[3])
+    return ok and not seen
+end
+
+-- does fog hide any part of this link now?
+function V.fogHidesLink(name)
+    return FOG.on and (V.fogHidesEnd(name, "a") or V.fogHidesEnd(name, "b"))
+end
+
 local function shown(v)
     return v ~= nil and v ~= COLLAPSED and v ~= HIDDEN
 end
@@ -812,9 +924,13 @@ applyLink = function(l, fromGame, create)
         if valid(w) then parts[part] = w end
     end
     local hideA, hideB = zoneHidden(info.ra, info.za), zoneHidden(info.rb, info.zb)
+    if FOG.on then
+        hideA = hideA or V.fogHidesEnd(name, "a")
+        hideB = hideB or V.fogHidesEnd(name, "b")
+    end
     local on = shown(visOf(l)) and parts.Link ~= nil and shown(visOf(parts.Link)) and not (hideA or hideB)
     lineShown[name] = on
-    if not (info.pts or info.za or info.zb) then return end     -- the game's line as it is
+    if not (info.pts or info.za or info.zb or FOG.on) then return end     -- the game's line as it is
     local st = gameParts[lp]
     if not st then
         st = { mine = {} }
@@ -896,9 +1012,9 @@ local function sweepLinks(n)
                 local okL, line = pcall(function() return l.Link end)
                 if not okL or not valid(line) then line = findChild(treeRoot(l), "Link", 0) end
                 local on = shown(visOf(l)) and valid(line) and shown(visOf(line))
-                    and not (zoneHidden(info.ra, info.za) or zoneHidden(info.rb, info.zb))
+                    and not (zoneHidden(info.ra, info.za) or zoneHidden(info.rb, info.zb) or V.fogHidesLink(name))
                 lineShown[name] = on
-                if sweptOn[lp] ~= nil and sweptOn[lp] ~= on and (info.pts or info.za or info.zb) then
+                if sweptOn[lp] ~= nil and sweptOn[lp] ~= on and (info.pts or info.za or info.zb or FOG.on) then
                     queueLink(lp)
                 end
                 sweptOn[lp] = on
@@ -960,7 +1076,7 @@ placeLinks = function()
                     end)
                     if ok then nl = nl + 1 end
                     sweepList[#sweepList + 1] = lp
-                    if info.pts or info.za or info.zb then queueLink(lp) end
+                    if info.pts or info.za or info.zb or V.fogHidesLink(name) then queueLink(lp) end
                 end
             end
         end
@@ -969,8 +1085,28 @@ placeLinks = function()
 end
 
 applyLinkSecrets = function(l, fromGame)
-    local info = LINKS[nameOf(l)]
-    if info and (info.pts or info.za or info.zb) then queueLink(pathOf(l)) end
+    local name = nameOf(l)
+    local info = LINKS[name]
+    if not info then return end
+    if info.pts or info.za or info.zb or V.fogHidesLink(name) then
+        queueLink(pathOf(l))
+    elseif FOG.on then
+        local lp = pathOf(l)                       -- parts hidden by fog before: shown again
+        local st = lp and gameParts[lp]
+        if st and next(st.mine) then queueLink(lp) end
+    end
+end
+
+-- fog: what has been seen in `row` changed, so the lines ending there may show now
+function V.fogLinks(row)
+    for name, info in pairs(LINKS) do
+        if info.ra == row or info.rb == row then
+            for _, layoutPath in ipairs(paths.layouts) do
+                local lp = layoutPath .. ".WidgetTree." .. name
+                if find(lp) then queueLink(lp) end
+            end
+        end
+    end
 end
 
 -- a zone of `row` was revealed: the links ending in it get their dot and line back
@@ -1205,7 +1341,7 @@ local function restShown(row)
                 local icon = findChild(treeRoot(w), "RestPointIcon", 0)
                 return w:IsVisible() and valid(icon) and icon:IsVisible()
             end)
-            if ok and vis then return true end
+            if ok and vis then return V.fogRestSeen(row) end
         end
     end
     return false
@@ -1686,6 +1822,83 @@ local function onFakeWallGone(actor, why)
     end
 end
 
+-- ===================== explored parts (fog.lua) =====================
+-- What is on screen counts as explored: a box of about one screen around the view's centre, which is
+-- the camera's when it is near the player (the camera stops at a room's edges), else the player.
+-- Right after a room change the player may already stand in the new room while the map still names the
+-- old one: a jump of the player, or a place outside the room's box, pauses this until the map catches up.
+function V.fogExplore(info, py, pz)
+    local last = V.fogLast
+    V.fogLast = { py, pz, currentRow }
+    if last then
+        if last[3] ~= currentRow then
+            V.fogHold = 0
+        elseif math.abs(py - last[1]) > 1500 or math.abs(pz - last[2]) > 1500 then
+            V.fogHold = os.clock() + 3
+        end
+    end
+    if os.clock() < (V.fogHold or 0) then return end
+    local m = 300
+    if py < info.ly0 - m or py > info.ly1 + m or pz < info.lz0 - m or pz > info.lz1 + m then return end
+    local vy, vz = py, pz
+    local pc = find(paths.pc)
+    if pc then
+        local ok, loc = pcall(function() return pc.PlayerCameraManager:GetCameraLocation() end)
+        if ok and loc ~= nil and type(loc.Y) == "number" and type(loc.Z) == "number"
+            and math.abs(loc.Y - py) < 2500 and math.abs(loc.Z - pz) < 1500 then
+            vy, vz = loc.Y, loc.Z
+            once("fog-camera", "fog: the view follows the camera")
+        end
+    end
+    local nx, ny = roomPoint(info, vy, vz)
+    local sx, sy = info.w / info.mw, info.h / info.mh               -- picture pixels per map unit
+    local wy = (info.omw or info.mw) / (info.ly1 - info.ly0)        -- map units per world unit
+    local wz = (info.omh or info.mh) / (info.lz1 - info.lz0)
+    FOG.explore(currentRow, info.w, info.h, nx * sx, ny * sy, FOG.HALF_W * wy * sx, FOG.HALF_H * wz * sy)
+end
+
+-- First start with fog on (no explored.txt yet): the rooms the game shows now were found before, and
+-- stay drawn whole. Waits until the map has been quiet for a moment, so it shows every found room.
+function V.fogMigrate()
+    if os.clock() - V.lastHook < 1.5 or #paths.layouts == 0 then return end
+    local rows = {}
+    for row in pairs(ROOMS) do
+        for _, lp in ipairs(paths.layouts) do
+            local w = find(lp .. ".WidgetTree." .. row)
+            if w then
+                local ok, vis = pcall(function() return w:IsVisible() end)
+                if ok and vis then
+                    rows[#rows + 1] = row
+                    break
+                end
+            end
+        end
+    end
+    if #rows == 0 then return end
+    FOG.migrate(rows)
+    for _, row in ipairs(rows) do FOG.changed[row] = true end
+end
+
+-- build the next fog picture a little at a time; rooms whose picture changed are shown again
+function V.fogStep()
+    local ok, err = pcall(FOG.step, 0.003, V.baseName, currentRow)
+    if not ok then
+        log("fog: " .. tostring(err) .. " (fog off)")
+        FOG.on = false
+    end
+    if next(FOG.changed) then
+        for row in pairs(FOG.changed) do
+            for _, lp in ipairs(paths.layouts) do
+                local w = find(lp .. ".WidgetTree." .. row)
+                if w then pcall(applyToWidget, w) end
+            end
+            pcall(V.fogLinks, row)
+        end
+        FOG.changed = {}
+        lastMiniKey = nil
+    end
+end
+
 local function tick()
     if os.clock() - V.lastHook < V.QUIET then return end      -- the game is (re)building a map right now
     if os.clock() < busyUntil then return end              -- a level is loading
@@ -1693,6 +1906,7 @@ local function tick()
     if os.clock() - V.lastDiscover > 1 then discover(); V.mark("find maps") end
     if next(pendingRooms) then refreshPending(); V.mark("secret rooms") end
     if next(texWanted) then loadWanted(0.003); V.mark("pictures") end
+    if FOG.on then V.fogStep(); V.mark("fog") end
     -- while the big map is open its own frames do the queue (with the view first)
     if #linkQueue > 0 and os.clock() - lastBigTick > 0.5 then
         processLinks(0.002)
@@ -1717,6 +1931,17 @@ local function tick()
                 revealZone(currentRow, k, "been there")
             end
         end
+    end
+
+    -- what is on screen counts as explored (after the first start's look at the rooms found before)
+    if FOG.on then
+        if FOG.needMigrate then
+            pcall(V.fogMigrate)
+        else
+            local okE, errE = pcall(V.fogExplore, info, py, pz)
+            if not okE then once("fog-explore", "fog: " .. tostring(errE)) end
+        end
+        V.mark("explored")
     end
 
     local nx, ny = roomPoint(info, py, pz)
@@ -1811,10 +2036,21 @@ local function roomTexture(widget, row)
     local tex, name = cachedTexture(row)
     if tex then return tex, name end
     local file, key = pictureOf(row)
-    tex = loadTexture(widget, ROOM_DIR .. file .. ".png")
+    tex = loadTexture(widget, file)
+    if tex == nil and key:sub(1, 4) == "fog:" then
+        -- the fog picture is gone (fog folder emptied): build it again, show the plain picture meanwhile
+        pcall(FOG.lost, row)
+        file, key = pictureOf(row)
+        tex = loadTexture(widget, file)
+    end
     if tex == nil then return nil end
     local okN, nm = pcall(function() return tex:GetFullName() end)
     texCache[key] = { tex = tex, name = okN and nm or "?" }
+    -- an older fog picture of this room is not needed any more
+    V.fogKeys = V.fogKeys or {}
+    local old = V.fogKeys[row]
+    if old and old ~= key then texCache[old] = nil end
+    if key:sub(1, 4) == "fog:" then V.fogKeys[row] = key else V.fogKeys[row] = nil end
     return tex, texCache[key].name
 end
 
@@ -1851,7 +2087,10 @@ loadWanted = function(budget)
     end
     texBatch.ms = texBatch.ms + (os.clock() - t0) * 1000
     if not next(texWanted) and texBatch.n > 0 then
-        log(string.format("room pictures loaded: %d, %.0f ms in all, spread over many frames", texBatch.n, texBatch.ms))
+        -- (one picture is mostly a fog picture, every second while exploring: not worth a line)
+        if texBatch.n > 1 then
+            log(string.format("room pictures loaded: %d, %.0f ms in all, spread over many frames", texBatch.n, texBatch.ms))
+        end
         texBatch = { n = 0, ms = 0 }
     end
 end
@@ -1899,7 +2138,7 @@ function applyToWidget(widget)
             img.Brush.Margin.Bottom = 0
             img:SetBrushFromTexture(tex, false)
         end
-        img:SetColorAndOpacity(complete[row] and TINT_COMPLETE or TINT_NORMAL)
+        img:SetColorAndOpacity(V.tintOf(row))
     end) end
     if not okBrush then
         once("brush-" .. row, row .. ": setting brush failed: " .. tostring(err))
@@ -1930,6 +2169,10 @@ function applyToWidget(widget)
         if valid(icon) then
             local nx, ny = roomPoint(info, info.rest.y, info.rest.z)
             pcall(function() icon:SetRenderTranslation({ X = nx - info.mw / 2, Y = ny - info.mh / 2 }) end)
+            -- fog: shown once its place has been on screen (see-through till then: the game owns its
+            -- visibility). Done again whenever the room's fog picture changes (V.fogStep).
+            local seen = V.fogRestSeen(row)
+            pcall(function() icon:SetRenderOpacity(seen and 1 or 0) end)
         end
     end
     once("set-" .. row, row .. ": picture set")
@@ -1981,6 +2224,10 @@ RegisterKeyBind(Key.F6, function()
             log("player position / current room unknown: " .. tostring(currentRow) .. " " .. tostring(py))
         end
         log(tostring(lastView))
+        if FOG.status then
+            local okF, line = pcall(FOG.status, currentRow)
+            log(okF and line or ("fog: " .. tostring(line)))
+        end
         local done = {}
         for r, c in pairs(complete) do if c then done[#done + 1] = r end end
         table.sort(done)
@@ -2053,7 +2300,7 @@ local function tryHooks()
 end
 V.hookLoop = every(1000, tryHooks)
 
-log("v34 loaded, rooms with pictures: " .. (function() local n = 0 for _ in pairs(ROOMS) do n = n + 1 end return n end)()
+log("v35 loaded, rooms with pictures: " .. (function() local n = 0 for _ in pairs(ROOMS) do n = n + 1 end return n end)()
     .. ", links: " .. (function() local n = 0 for _ in pairs(LINKS) do n = n + 1 end return n end)()
     .. ", game-thread timers: " .. tostring(HAS_GT)
     .. ", markers: " .. (function() local n = 0 for _ in pairs(markers) do n = n + 1 end return n end)())

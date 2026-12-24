@@ -1,6 +1,8 @@
-# files the mod writes while playing (personal: markers, found hidden areas)
+# files the mod writes while playing (personal: markers, found hidden areas, explored parts)
 DetailedMap/markers.txt
 DetailedMap/revealed.txt
+DetailedMap/explored.txt*
+DetailedMap/fog/*.png
 
 # release packages (uploaded to GitHub Releases, not committed)
 dist/
