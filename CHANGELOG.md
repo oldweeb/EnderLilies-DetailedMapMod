@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+The rooms on the map are now pictures of the actual rooms (mod script v36).
+
+- Every room is shown as it looks in the game, cut to its real shape, on the big map, the minimap and the fast travel map. The outline tells whether the room is complete (teal: not yet, orange: complete).
+- Rooms still open as you explore them, and hidden areas stay hidden until found.
+- Every save slot now has its own explored parts (`explored_0.txt`, `explored_1.txt`, ...). What you explored with 1.1 is carried over. Markers and found hidden areas are still shared by all slots.
+- A new game opens from its very first room.
+- The player icon is drawn on top of the room's picture; the blue frame around the current room is gone.
+- The download is much bigger (about 90 MB) because of the pictures. The layout is the same as before.
+
 ## 1.1.0
 
 The map now draws itself as you explore (mod script v35, map data v38).

@@ -25,7 +25,8 @@ They are the author's working tools, not a polished program:
    - `rest_shapes.py` records the respite room shapes;
    - `shift_layout.py` moves the whole map away from negative coordinates;
    - `fog_data.py` writes the pixels of every room picture as `.pix` files, from which the mod draws partly explored rooms.
-4. **Install.** `versions.py install NAME` copies the version into the game's mod folder (the game must be closed).
+4. **Pictures of the rooms.** One picture per room, taken in the game with a small capture mod (not included), goes into `pictures/rooms` as `<room>.png` with a `<room>.csv` that says which part of the level it shows. `picture_layout.py VERSION` works out where each picture goes, and `photo_rooms.ps1 -Base VERSION -Name NEW` (PowerShell 7) cuts the pictures by the room shapes and writes a new version: `<room>.png`, `done/<room>.png` (outline of a complete room) and the `.pix` files. `overview_photos.ps1` draws the whole map.
+5. **Install.** `versions.py install NAME` copies the version into the game's mod folder (the game must be closed).
 
 Other helpers:
 

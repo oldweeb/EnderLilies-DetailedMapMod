@@ -262,7 +262,8 @@ do
     local okStyle, style = pcall(dofile, ROOM_DIR .. "style.lua")
     if okStyle and type(style) == "table" and style.normal and style.complete then
         TINT_NORMAL, TINT_COMPLETE = style.normal, style.complete
-        log("style: game colours")
+        V.photo = style.photo == true       -- photographs: the colours are in the pictures (rooms, rooms/done)
+        log(V.photo and "style: photographs" or "style: game colours")
     end
 end
 local currentRow = nil           -- row name of the room the player is in (e.g. "map_church_12")
@@ -411,24 +412,40 @@ function V.basePicture(row)
     if mask == full then return row, row end
     return row .. "__m" .. mask, row .. "#" .. mask
 end
-function V.baseName(row) return (V.basePicture(row)) end
+-- the picture fog.lua builds a partly explored room from ("!photo", "!done": a photograph, the outline of a
+-- room not complete / complete)
+function V.fogSource(row)
+    local file = V.basePicture(row)
+    if not V.photo then return file end
+    return file .. (complete[row] and "!done" or "!photo")
+end
 
 -- which picture a room shows: file path, texture cache key and the opacity to show it with. A room
 -- explored only in part shows its fog picture (fog.lua); one not explored at all its picture, faint.
+-- Photographs (style.lua: photo = true) have a second set in rooms/done, with the outline of a complete room.
 local function pictureOf(row)
     local file, key = V.basePicture(row)
+    local dir = ROOM_DIR
+    if V.photo and complete[row] then dir, key = ROOM_DIR .. "done\\", key .. "!done" end
     if FOG.on then
-        local ok, fp, fk, alpha = pcall(FOG.picture, row, file)
+        local ok, fp, fk, alpha = pcall(FOG.picture, row, V.fogSource(row))
         if not ok then
             log("fog: " .. tostring(fp) .. " (fog off)")
             FOG.on = false
         elseif fp then
             return fp, fk, alpha or 1
         else
-            return ROOM_DIR .. file .. ".png", key, alpha or 1
+            return dir .. file .. ".png", key, alpha or 1
         end
     end
-    return ROOM_DIR .. file .. ".png", key, 1
+    return dir .. file .. ".png", key, 1
+end
+
+-- No blue frame around the current room: the player's icon says where you are. (See-through, not hidden: the
+-- game owns the visibility.)
+function V.hideFrame(root)
+    local frame = findChild(root, "CurrentMapBorder", 0)
+    if valid(frame) then pcall(function() frame:SetRenderOpacity(0) end) end
 end
 
 -- the colour a room's picture is multiplied with: the game's (complete or not), faint where fog says so
@@ -1876,12 +1893,12 @@ function V.fogMigrate()
     end
     if #rows == 0 then return end
     FOG.migrate(rows)
-    for _, row in ipairs(rows) do FOG.changed[row] = true end
+    for row in pairs(ROOMS) do FOG.changed[row] = true end      -- (until now every room was drawn whole)
 end
 
 -- build the next fog picture a little at a time; rooms whose picture changed are shown again
 function V.fogStep()
-    local ok, err = pcall(FOG.step, 0.003, V.baseName, currentRow)
+    local ok, err = pcall(FOG.step, 0.003, V.fogSource, currentRow)
     if not ok then
         log("fog: " .. tostring(err) .. " (fog off)")
         FOG.on = false
@@ -1899,11 +1916,52 @@ function V.fogStep()
     end
 end
 
+-- Which save is played: the game's SaveSubsystem knows the slot's number. Explored parts are kept per slot;
+-- if the number cannot be read, all saves share explored.txt (as in 1.1).
+function V.fogSlot()
+    if #paths.layouts == 0 then return end
+    local slot = nil
+    for _, o in ipairs(FindAllOf("SaveSubsystem") or {}) do
+        if valid(o) and not (pathOf(o) or "Default__"):find("Default__", 1, true) then
+            local ok, n = pcall(function() return o.SaveSlotIndex end)
+            n = ok and math.tointeger(tonumber(n)) or nil
+            if n and n >= 0 and n < 100 then slot = n end
+        end
+    end
+    once("fog-slot-" .. tostring(slot), "fog: save slot " .. (slot and tostring(slot) or "not known, explored.txt is used for all saves"))
+    if FOG.useSlot(slot) then
+        currentRow = nil                                                    -- (the old save's room)
+        for row in pairs(ROOMS) do FOG.changed[row] = true end
+    end
+end
+
+-- The game draws the player's icon under the room's picture. That was fine while pictures were see-through;
+-- now it goes on top: its container becomes the last child of the room's Overlay_0.
+function V.raiseIcon(w)
+    V.hideFrame(treeRoot(w))
+    local ov = findChild(treeRoot(w), "Overlay_0", 0)
+    local c = findChild(treeRoot(w), "Overlay_CurrentMapContainer", 0)
+    if not valid(ov) or not valid(c) then once("raise-none", "player icon: its overlay was not found") return end
+    local n = ov:GetChildrenCount()
+    if ov:GetChildAt(n - 1):GetFullName() == c:GetFullName() then return end
+    local s = ov:AddChildToOverlay(c)                                       -- (takes it out of its old place)
+    s:SetHorizontalAlignment(0)                                             -- fill, as it was
+    s:SetVerticalAlignment(0)
+    once("raise", "player icon: drawn over the room's picture")
+end
+
 local function tick()
     if os.clock() - V.lastHook < V.QUIET then return end      -- the game is (re)building a map right now
     if os.clock() < busyUntil then return end              -- a level is loading
     V.mark("start")
-    if os.clock() - V.lastDiscover > 1 then discover(); V.mark("find maps") end
+    if os.clock() - V.lastDiscover > 1 then
+        discover()
+        if FOG.on then
+            local okS, errS = pcall(V.fogSlot)
+            if not okS then once("fog-slot", "fog: save slot: " .. tostring(errS)) end
+        end
+        V.mark("find maps")
+    end
     if next(pendingRooms) then refreshPending(); V.mark("secret rooms") end
     if next(texWanted) then loadWanted(0.003); V.mark("pictures") end
     if FOG.on then V.fogStep(); V.mark("fog") end
@@ -1957,6 +2015,8 @@ local function tick()
     for _, lp in ipairs(paths.layouts) do
         local w = find(lp .. ".WidgetTree." .. currentRow)
         if w then
+            local okR, errR = pcall(V.raiseIcon, w)
+            if not okR then once("raise-err", "player icon: " .. tostring(errR)) end
             local icon = findChild(treeRoot(w), "CurrentMapIcon", 0)
             if valid(icon) then pcall(function() icon:SetRenderTranslation({ X = dx, Y = dy }) end) end
         end
@@ -2186,6 +2246,7 @@ function applyToWidget(widget)
         if okVis and vis ~= nil and vis ~= COLLAPSED and vis ~= HIDDEN and isLive(widget) then
             currentRow = row
         end
+        if okVis and vis ~= COLLAPSED and vis ~= HIDDEN then V.hideFrame(root) end
     end
 
     lastMiniKey = nil                          -- the minimap redraws only on request
@@ -2300,7 +2361,7 @@ local function tryHooks()
 end
 V.hookLoop = every(1000, tryHooks)
 
-log("v35 loaded, rooms with pictures: " .. (function() local n = 0 for _ in pairs(ROOMS) do n = n + 1 end return n end)()
+log("v36 loaded, rooms with pictures: " .. (function() local n = 0 for _ in pairs(ROOMS) do n = n + 1 end return n end)()
     .. ", links: " .. (function() local n = 0 for _ in pairs(LINKS) do n = n + 1 end return n end)()
     .. ", game-thread timers: " .. tostring(HAS_GT)
     .. ", markers: " .. (function() local n = 0 for _ in pairs(markers) do n = n + 1 end return n end)())

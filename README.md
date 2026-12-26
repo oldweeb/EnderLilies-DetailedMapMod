@@ -1,25 +1,25 @@
 # Detailed Map for ENDER LILIES
 
-An unofficial [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) Lua mod for **ENDER LILIES: Quietus of the Knights** (Steam, Windows). It replaces the plain rectangles of the in-game map with detailed room shapes: the corridors, shafts, branches and platforms of every room, made from the game's own level geometry.
+An unofficial [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) Lua mod for **ENDER LILIES: Quietus of the Knights** (Steam, Windows). It replaces the plain rectangles of the in-game map with **pictures of the actual rooms**, cut to their real shape: the corridors, shafts, branches and platforms of every room.
 
-![The mod in the game: the map, the minimap while playing, custom markers](docs/demo.gif)
+![The mod in the game: the map and the minimap while playing](docs/demo.gif)
 
-*The mod in the game: the map, the minimap while playing, and the map up close with custom markers (sped up).*
+*The mod in the game: the whole map of a finished save (a spoiler), then the minimap while playing (sped up, the second part zoomed in).*
 
 ![The whole map in the mod's layout (no hidden areas shown)](docs/full_map.png)
 
 > The picture above shows **every room of the game** (a spoiler if you have not finished it). In the game you only see the rooms you have visited, and only the parts of them you have explored.
 >
-> The same map with every hidden area (behind fake walls) marked in violet: [docs/full_map_with_hidden.png](docs/full_map_with_hidden.png). **Big spoiler**: it shows where all the secrets are.
+> The map's shapes with every hidden area (behind fake walls) marked in violet: [docs/full_map_with_hidden.png](docs/full_map_with_hidden.png). **Big spoiler**: it shows where all the secrets are.
 
 ## What the mod does
 
-- **Detailed rooms.** Each room on the map is drawn with its real shape instead of a rectangle, in the game's colours (teal while incomplete, orange once complete). This works on the pause menu map, the minimap and the fast travel map.
+- **Rooms as they look in the game.** Each room on the map is a picture of the room itself, in its real shape instead of a rectangle. The outline has the game's colours: teal while incomplete, orange once complete. This works on the pause menu map, the minimap and the fast travel map.
 - **The map draws itself as you explore.** Entering a room does not show all of it: only the parts that have been on your screen are drawn, and the rest is added as you go. Connection lines appear once you have seen the doors at both ends, and respite icons once you have seen the respite. You can make the unexplored parts faint instead, or turn this off: see [Settings](#settings).
 - **A readable layout.** The rooms were rearranged so that rooms joined by a door sit next to each other. Lines between rooms go around other rooms instead of crossing them, with rounded corners. A few lines were bent by hand.
 
   The layout is not perfect. Some lines still cross each other, a few rooms touch or slightly overlap, and some rooms are not placed ideally. I arranged them as well as I could, but the rooms differ a lot in size and shape, so they cannot all fit together without any crossings.
-- **Exact position.** The "you are here" icon shows where in the room you are, not just which room. The minimap is a little bigger and keeps you in its centre.
+- **Exact position.** The "you are here" icon shows where in the room you are, not just which room, and is drawn on top of the picture (instead of the game's blue frame around the room). The minimap is a little bigger and keeps you in its centre.
 - **Hidden areas stay hidden.** Parts of a room behind breakable fake walls are not drawn until you find them, so the map does not spoil secrets. On a playthrough started before the mod was installed, you may have to visit hidden areas again (see [Notes](#notes-and-known-limits)).
 - **Your own markers.** On the map, a semi-transparent pin in the middle of the view shows where a marker would go:
   - **R2** (PlayStation) / **RT** (Xbox) or **M** (keyboard): place a marker, or remove the one under the pin;
@@ -32,7 +32,7 @@ An unofficial [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) Lua mod for **ENDER 
 The mod only changes **how the map looks**. Everything the map shows is still decided by the game:
 
 - **Which rooms you can see** is the game's: unvisited rooms stay hidden. The mod only holds back the parts of a visited room you have not explored yet.
-- **Room completion** is the game's: the game still decides when a room is fully explored (all items collected) and turns it orange. The mod only reads that state and uses the same colour on its picture.
+- **Room completion** is the game's: the game still decides when a room is fully explored (all items collected) and turns it orange. The mod only reads that state and uses the same colour for the outline of its picture.
 - **Doors and routes** are the game's: locked doors, unexplored routes (red dots) and opened routes look and behave as before. The mod only waits to show them until you have seen the doors.
 - **Your save files are not touched.** The mod keeps its own small files in its folder (see below).
 - **No game files are modified.** Nothing in the game's `.pak` files changes. Remove the mod and the map is exactly the original one again.
@@ -47,7 +47,7 @@ The mod only changes **how the map looks**. Everything the map shows is still de
 
 1. **Find the game folder.** In Steam, right-click ENDER LILIES → *Manage* → *Browse local files*. Open `EnderLilies\Binaries\Win64` (the folder with `EnderLiliesSteam-Win64-Shipping.exe`).
 2. **Install UE4SS.** Extract `UE4SS_v4.0.0.zip` into that `Win64` folder. You should now have `dwmapi.dll` and a `ue4ss` folder next to the game's `.exe`. The default UE4SS settings work, nothing to change.
-3. **Install the mod.** Download `DetailedMap-<version>.zip` from this repository's *Releases* (or take the `DetailedMap` folder from this repository) and put the `DetailedMap` folder into `Win64\ue4ss\Mods`.
+3. **Install the mod.** Download `DetailedMap-<version>.zip` from this repository's *Releases* (or take the `DetailedMap` folder from this repository; about 90 MB because of the room pictures) and put the `DetailedMap` folder into `Win64\ue4ss\Mods`.
 4. **Start the game** and open the map.
 
 Afterwards the folders should look like this:
@@ -70,7 +70,7 @@ EnderLilies\Binaries\Win64\
             └── ui\
 ```
 
-To check that it works, open `Win64\ue4ss\UE4SS.log` after starting the game. It should contain the line `[DetailedMap] v35 loaded, rooms with pictures: 168`.
+To check that it works, open `Win64\ue4ss\UE4SS.log` after starting the game. It should contain the line `[DetailedMap] v36 loaded, rooms with pictures: 168`.
 
 ### Optional
 
@@ -95,9 +95,9 @@ dim = 0.3
 old_rooms = full
 ```
 
-These are the settings the mod comes with, so there is nothing to change. The map fills in as you play. (Only the room you are in when the mod starts for the first time is drawn whole.)
+These are the settings the mod comes with, so there is nothing to change. The map fills in as you play. Each save slot has its own map, so a new game starts with an empty one.
 
-If you have already played another save with the mod, first delete `explored.txt` and `revealed.txt` while the game is closed (or move them somewhere safe): they are shared by all save slots.
+Two things to know if you have already played with the mod: a new game in a slot you used before continues that slot's map (delete its `explored_<slot>.txt`, see [below](#files-the-mod-writes)), and the hidden areas you have found are shared by all slots (delete `revealed.txt` to have them hidden again). Do this while the game is closed.
 
 ### Recommended for an existing playthrough
 
@@ -119,14 +119,15 @@ The mod keeps a few small files in its own folder:
 |---|---|
 | `markers.txt` | your markers and their colours |
 | `revealed.txt` | the hidden areas you have found |
-| `explored.txt` | the parts of each room you have explored |
+| `explored_0.txt`, `explored_1.txt`, ... | the parts of each room you have explored, one file per save slot (0 is the first slot) |
 | `fog\*.png` | pictures of the rooms you have explored in part; the mod makes them again when needed |
 
-They are shared by all save slots. If you start a new game and want the map to start over, delete `explored.txt` and `revealed.txt` while the game is closed. Keep the text files when you update the mod to keep your markers and your map.
+The explored parts are kept for each save slot; markers and found hidden areas are shared by all slots. To start the map of a slot over, delete its `explored_<slot>.txt` while the game is closed. (`explored.txt` is the file of version 1.1; it is only read, to carry your map over.) Keep the text files when you update the mod to keep your markers and your map.
 
 ## Updating and uninstalling
 
-- **Update.** Close the game and extract the new zip into `ue4ss\Mods`, replacing the files. Your markers and your map (`markers.txt`, `revealed.txt`, `explored.txt`) are not in the zip, so they stay. `settings.txt` is replaced: if you changed it, set it again.
+- **Update.** Close the game and extract the new zip into `ue4ss\Mods`, replacing the files. Your markers and your map (`markers.txt`, `revealed.txt`, `explored*.txt`) are not in the zip, so they stay. `settings.txt` is replaced: if you changed it, set it again.
+- **Update from 1.1.** What you have explored is carried over from `explored.txt` the first time you load each save.
 - **Update from 1.0.** Rooms you have already found stay drawn whole; new ones are drawn as you explore. To have the whole map drawn again, see [Recommended for an existing playthrough](#recommended-for-an-existing-playthrough).
 - **Switch the mod off.** Delete (or rename) `ue4ss\Mods\DetailedMap\enabled.txt`.
 - **Remove it.** Delete the `ue4ss\Mods\DetailedMap` folder.
@@ -137,6 +138,7 @@ Your saves are not affected by any of these.
 ## Notes and known limits
 
 - **Installing on an existing playthrough.** Hidden areas you found before installing the mod may not appear on the map: you may have to visit them again. The mod has no way to know which hidden areas you have already visited, because the game does not keep that information. Sometimes entering the room is enough: when the game removes a fake wall you broke earlier, the mod notices it and draws the area.
+- **Some rooms are dark.** The pictures were taken in the game and brightened a little, but a few rooms are almost black there, too; their dark parts show as plain dark shapes. A few pictures caught an enemy's attack or a poison cloud.
 - **The map follows you with a short delay.** The picture of the room you are in is updated about once a second.
 - **Lines may flash.** Right after loading, or when you open the map, a few connection lines you have not discovered yet may show for a moment before the mod hides them.
 - **Pictures load gradually.** Right after the game loads, the room pictures are read in gradually over a few seconds (the closest rooms first) so that the game does not stutter. Until then a room may briefly show its original rectangle.
@@ -152,15 +154,15 @@ Your saves are not affected by any of these.
 - **Rooms are still drawn whole as soon as you enter them.** Check `fog` in `settings.txt`. On an existing playthrough, rooms you had already found stay whole unless you set `old_rooms = fog`.
 - **The minimap is gone.** The game has its own minimap button (by default a click of the right stick, or **Q** on the keyboard) that changes the minimap's size and can hide it. Press it until the minimap is back.
 - **The map looks like the original one.** Open `ue4ss\UE4SS.log` and search for `DetailedMap`.
-  - `Mod 'DetailedMap' has enabled.txt, starting mod.` followed by `v35 loaded` means the mod is running.
+  - `Mod 'DetailedMap' has enabled.txt, starting mod.` followed by `v36 loaded` means the mod is running.
   - An `Error loading script` line names the problem.
   - No `DetailedMap` lines at all means UE4SS did not find the mod folder (check the folder tree above), or UE4SS itself is not running (no `UE4SS.log` at all: check that `dwmapi.dll` is next to the game's `.exe`).
 - **The game crashes at start after installing UE4SS.** Make sure you used UE4SS **v4.0.0** and extracted it into `Binaries\Win64`, not into the game's root folder.
 
 ## How the map was made
 
-The room pictures, the layout and the routing of the lines were generated from the game's level data by the Python scripts in [`tools/`](tools/README.md). They are not needed to play with the mod.
+The shapes of the rooms, the layout and the routing of the lines were generated from the game's level data by the Python scripts in [`tools/`](tools/README.md). The pictures of the rooms were taken in the game, one per room, and cut out by those shapes. They are not needed to play with the mod.
 
 ## License
 
-The mod's code and the tools are released under the MIT License (see [LICENSE](LICENSE)). This does not cover the game's own content.
+The mod's code and the tools are released under the MIT License (see [LICENSE](LICENSE)). This does not cover the game's own content: the room pictures show the game's art, which belongs to its owners.

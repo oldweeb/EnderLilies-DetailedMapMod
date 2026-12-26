@@ -10,7 +10,11 @@
 -- fog/<room>.png for the game to load: a palette PNG whose deflate stream uses the fixed Huffman codes,
 -- with every run of equal pixels as one literal plus copies of the byte before (and a row equal to the
 -- row above as one copy of it). So a picture costs a few steps per run, not per pixel: a few ms.
--- Nothing here touches the game; main.lua passes positions in and shows the pictures.
+-- Photographs (.pix starting with DMP1, tools/photo_rooms.ps1) do not shrink to runs: their pixels are copied
+-- as they are, row by row, into a deflate stream without compression; the checksums take the most time
+-- (up to some 60 ms for the biggest room, spread over many frames).
+-- Every save slot has a file of its own, explored_<slot>.txt (F.useSlot); explored.txt is used while the
+-- slot is not known. Nothing here touches the game; main.lua passes positions in and shows the pictures.
 
 local F = {}
 F.CELL = 8                       -- picture pixels per cell side
@@ -78,6 +82,23 @@ local function adlerRun(a, b, v, n)
     b = (b + n * a + v * (n * (n + 1) // 2)) % 65521
     a = (a + n * v) % 65521
     return a, b
+end
+
+-- Adler-32 sums run over string s
+local function adlerStr(a, b, s)
+    local byte, n, i = string.byte, #s, 1
+    while i + 7 <= n do
+        local b1, b2, b3, b4, b5, b6, b7, b8 = byte(s, i, i + 7)
+        b = b + 8 * a + 8 * b1 + 7 * b2 + 6 * b3 + 5 * b4 + 4 * b5 + 3 * b6 + 2 * b7 + b8
+        a = a + b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8
+        i = i + 8
+    end
+    while i <= n do
+        a = a + byte(s, i)
+        b = b + a
+        i = i + 1
+    end
+    return a % 65521, b % 65521
 end
 
 -- ---------------------------------------------------------------- deflate, fixed Huffman codes
@@ -203,7 +224,7 @@ function F.save()
     f:close()
     os.remove(F.file)
     local ok = os.rename(tmp, F.file)
-    if not ok then say("fog: cannot rename " .. tmp .. " to explored.txt") end
+    if not ok then say("fog: cannot rename " .. tmp) end
     F.dirty = false
 end
 
@@ -241,6 +262,34 @@ end
 -- ---------------------------------------------------------------- picture data (.pix)
 -- P = { w, h, np, pal (index -> {r, g, b, a}), rows (y -> runs {index, length, index, length, ...};
 --       equal rows share one table), ne (cell row -> "0101..": cells with something drawn) }
+local function keepPix(name, P)
+    F.pix[name] = P
+    F.pixOrder[#F.pixOrder + 1] = name
+    if #F.pixOrder > 4 then
+        F.pix[table.remove(F.pixOrder, 1)] = nil
+    end
+    return P
+end
+
+-- a photograph: P = { photo = true, w, h, np, pal, ne, gw, gh, raw (one byte per pixel), at (where they start) }
+function F.loadPhoto(name, s)
+    local C = F.CELL
+    local w, h, np, pos = string.unpack("<I2I2B", s, 5)
+    local pal = {}
+    for k = 0, np - 1 do
+        pal[k] = { s:byte(pos, pos + 3) }
+        pos = pos + 4
+    end
+    local gw, gh = (w + C - 1) // C, (h + C - 1) // C
+    local ne = {}
+    for cr = 1, gh do
+        ne[cr] = s:sub(pos, pos + gw - 1)
+        pos = pos + gw
+    end
+    if #s - pos + 1 ~= w * h then error(name .. ".pix: " .. (#s - pos + 1) .. " pixels, not " .. w .. " x " .. h) end
+    return keepPix(name, { photo = true, w = w, h = h, np = np, pal = pal, ne = ne, gw = gw, gh = gh, raw = s, at = pos })
+end
+
 local function loadPix(name)
     local P = F.pix[name]
     if P then return P end
@@ -248,6 +297,7 @@ local function loadPix(name)
     if not f then return nil end
     local s = f:read("a")
     f:close()
+    if s and s:sub(1, 4) == "DMP1" then return F.loadPhoto(name, s) end
     if not s or s:sub(1, 4) ~= "DMF1" then return nil end
     local unpack, C = string.unpack, F.CELL
     local w, h, np, pos = unpack("<I2I2B", s, 5)
@@ -293,12 +343,7 @@ local function loadPix(name)
         ne[cr] = table.concat(t)
     end
     P = { w = w, h = h, np = np, pal = pal, rows = rows, ne = ne, gw = gw, gh = gh }
-    F.pix[name] = P
-    F.pixOrder[#F.pixOrder + 1] = name
-    if #F.pixOrder > 4 then
-        F.pix[table.remove(F.pixOrder, 1)] = nil
-    end
-    return P
+    return keepPix(name, P)
 end
 
 -- ---------------------------------------------------------------- building a picture
@@ -475,12 +520,73 @@ function F.png(P, g)
         .. chunk("IEND", "")
 end
 
-local function fogFile(row) return F.fogDir .. row .. ".png" end
+-- the same for a photograph; done: with the outline of a complete room
+F.LINE_DONE = { 247, 203, 118 }
+function F.photoPng(P, g, done)
+    local C, w, h, raw = F.CELL, P.w, P.h, P.raw
+    local out, n, zeros, segs = {}, 0, {}, nil
+    for y = 1, h do
+        if (y - 1) % C == 0 then segs = segments(g[(y - 1) // C + 1], P.gw, w) end
+        local at = P.at + (y - 1) * w
+        n = n + 1
+        out[n] = "\0"                                                  -- filter byte: none
+        local list = segs == true and { w, true } or segs == false and { w, false } or segs
+        for i = 1, #list, 2 do
+            local len, seen = list[i], list[i + 1]
+            n = n + 1
+            if seen then
+                out[n] = raw:sub(at, at + len - 1)
+            elseif F.mode == "hide" then
+                zeros[len] = zeros[len] or string.rep("\0", len)
+                out[n] = zeros[len]
+            else
+                out[n] = raw:sub(at, at + len - 1):gsub("[\4-\255]", "\2"):gsub("\1", "\3")
+            end
+            at = at + len
+        end
+        if y % 32 == 0 and os.clock() > F.deadline then coroutine.yield() end
+    end
+    local data = table.concat(out)
+    local parts, a, b = { "\120\1" }, 1, 0
+    for i = 1, #data, 65535 do                                         -- stored blocks: at most 65535 bytes each
+        local len = math.min(65535, #data - i + 1)
+        parts[#parts + 1] = string.pack("<BI2I2", i + len > #data and 1 or 0, len, ~len & 0xFFFF)
+        parts[#parts + 1] = data:sub(i, i + len - 1)
+    end
+    for i = 1, #data, 8192 do
+        a, b = adlerStr(a, b, data:sub(i, i + 8191))
+        if os.clock() > F.deadline then coroutine.yield() end
+    end
+    parts[#parts + 1] = be32((b << 16) | a)
+    local idat = table.concat(parts)
+    local crc = crcStr(0xFFFFFFFF, "IDAT")
+    for i = 1, #idat, 8192 do
+        crc = crcStr(crc, idat:sub(i, i + 8191))
+        if os.clock() > F.deadline then coroutine.yield() end
+    end
+    local plte, trns = {}, {}
+    for k = 0, P.np - 1 do
+        local c = P.pal[k]
+        if done and (k == 1 or k == 3) then c = { F.LINE_DONE[1], F.LINE_DONE[2], F.LINE_DONE[3], c[4] } end
+        plte[#plte + 1] = string.char(c[1], c[2], c[3])
+        trns[#trns + 1] = string.char((k == 2 or k == 3) and math.floor(c[4] * F.DIM + 0.5) or c[4])
+    end
+    return "\137PNG\r\n\26\n"
+        .. chunk("IHDR", string.pack(">I4I4BBBBB", w, h, 8, 3, 0, 0, 0))
+        .. chunk("PLTE", table.concat(plte))
+        .. chunk("tRNS", table.concat(trns))
+        .. be32(#idat) .. "IDAT" .. idat .. be32(crc ~ 0xFFFFFFFF)
+        .. chunk("IEND", "")
+end
+
+local function fogFile(row) return F.fogDir .. (F.slot and ("s" .. F.slot .. "_") or "") .. row .. ".png" end
 
 -- runs inside a coroutine (F.step): builds the picture of `row` from picture `src` and the grid as it is now
+-- (a photograph has "!photo" at the end of src, or "!done": with the outline of a complete room)
 local function build(row, S, src)
     local t0 = os.clock()
-    local P = loadPix(src)
+    local plain = src:gsub("!%a+$", "")
+    local P = loadPix(plain)
     if not P then
         say("fog: no " .. src .. ".pix: " .. row .. " is drawn whole")
         S.nofog = true
@@ -529,7 +635,8 @@ local function build(row, S, src)
         F.dirty = true
         return
     end
-    local data = F.png(P, g)
+    local data = P.photo and F.photoPng(P, g, src:sub(-5) == "!done") or F.png(P, g)
+    if F.seen[row] ~= S then return end            -- another save was loaded meanwhile
     local f = io.open(fogFile(row), "wb")
     if not f then
         say("fog: cannot write " .. fogFile(row) .. ": " .. row .. " is drawn whole")
@@ -569,6 +676,7 @@ end
 function F.init(o)
     F.log = o.log or print
     F.roomDir = o.roomDir
+    F.modDir = o.modDir
     F.file = o.modDir .. "\\explored.txt"
     local st = readSettings(o.modDir .. "\\settings.txt")
     if st.fog == "hide" or st.fog == "off" then F.mode = st.fog end
@@ -654,7 +762,7 @@ function F.picture(row, base)
     if S == nil then return nil, nil, F.needMigrate and 1 or F.fogAlpha end   -- (first start: not known yet)
     if S.full or S.nofog then return nil, nil, 1 end
     if S.cver ~= S.ver or S.csrc ~= base then F.want[row] = true end
-    if S.pic then return fogFile(row), "fog:" .. row .. ":" .. S.gen, 1 end
+    if S.pic then return fogFile(row), "fog:" .. (F.slot and (F.slot .. ":") or "") .. row .. ":" .. S.gen, 1 end
     return nil, nil, F.fogAlpha
 end
 
@@ -725,6 +833,25 @@ function F.step(budget, variantOf, current)
     runJob()
 end
 
+-- The save slot being played (a number). Each has its own file; one seen for the first time starts like the
+-- first start with fog (F.migrate). True when it is another one than before: every room is to be shown again.
+function F.useSlot(slot)
+    if not F.on or slot == nil or slot == F.slot then return false end
+    if F.slot == nil then
+        F.legacy = F.seen                          -- explored.txt of 1.1, one for all saves (see F.migrate)
+    elseif F.dirty then
+        F.save()
+    end
+    F.slot = slot
+    F.file = F.modDir .. "\\explored_" .. slot .. ".txt"
+    F.seen, F.want, F.changed, F.lastBox = {}, {}, {}, nil
+    F.job, F.dirty, F.needMigrate = nil, false, false
+    local n = load()
+    say(string.format("fog: save slot %d, rooms explored in part or whole: %d%s", slot, n,
+        F.needMigrate and " (first time: rooms already found will be drawn as old_rooms says)" or ""))
+    return true
+end
+
 -- First start with fog on: rooms the game already shows (`rows`) were found before. They are kept as
 -- "old": drawn whole with settings.txt old_rooms = full, explored again with old_rooms = fog (the
 -- setting can change later: it is read at every start).
@@ -732,8 +859,19 @@ function F.migrate(rows)
     if not F.needMigrate then return 0 end
     F.needMigrate = false
     local n = 0
+    if #rows <= 1 then rows = {} end               -- a new game: its first room opens as you go, too
     for _, row in ipairs(rows) do
-        if not F.seen[row] then
+        local L = F.legacy and F.legacy[row]
+        if not F.seen[row] and L and not L.old then
+            -- updated from 1.1: what was explored of this room stays explored
+            if L.g then
+                local S = newState(L.gw, L.gh)
+                table.move(L.g, 1, L.gh, 1, S.g)
+                F.seen[row], F.want[row] = S, true
+            else
+                F.seen[row] = { full = true }
+            end
+        elseif not F.seen[row] then
             F.seen[row] = { old = true }
             n = n + 1
         end
